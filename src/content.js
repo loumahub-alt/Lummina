@@ -147,7 +147,13 @@ export const saveContent = async (resource, data, adminId, id, req) => {
       throw error;
     }
   }
-  const missing = (requiredFields[resource] ?? []).filter((field) => !String(next[field] ?? '').trim());
+  const insightType = resource === 'insights'
+    ? String(next.type ?? model.type ?? 'article').trim().toLowerCase()
+    : '';
+  const fields = resource === 'insights' && insightType === 'event'
+    ? ['title']
+    : (requiredFields[resource] ?? []);
+  const missing = fields.filter((field) => !String(next[field] ?? '').trim());
   if (missing.length) {
     const error = new Error('Required content fields are missing: ' + missing.join(', ') + '.');
     error.status = 422;

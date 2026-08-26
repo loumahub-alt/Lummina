@@ -49,7 +49,10 @@ assert.ok(ConsentRecord.schema.path('anonymousId'));
 assert.ok(ConsentRecord.schema.path('analytics'));
 assert.ok(ConsentRecord.schema.path('policyVersion'));
 assert.deepEqual(Result.schema.requiredPaths().sort(), ['category', 'headlineFigure', 'shortDescription', 'slug', 'title'].sort());
-assert.deepEqual(Insight.schema.requiredPaths().sort(), ['content', 'excerpt', 'slug', 'title'].sort());
+assert.deepEqual(Insight.schema.requiredPaths().sort(), ['slug', 'title'].sort());
+assert.ok(Insight.schema.path('type'));
+assert.ok(Insight.schema.path('image'));
+assert.ok(Insight.schema.path('thumbnail'));
 assert.deepEqual(Testimonial.schema.requiredPaths().sort(), ['clientDisplayName', 'position', 'testimonial'].sort());
 assert.deepEqual(FirmStatistic.schema.requiredPaths().sort(), ['label', 'value'].sort());
 
