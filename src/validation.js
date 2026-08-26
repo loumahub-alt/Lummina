@@ -99,6 +99,7 @@ export const contentSchema = z.object({
   // Admin forms may send the human-readable title as the slug. saveContent
   // normalizes it to a URL-safe slug after validation.
   slug: z.string().max(220).optional(),
+  type: z.enum(['article', 'publication', 'event']).optional(),
   status: z.enum(['draft', 'review', 'published', 'archived']).optional(),
   displayOrder: z.coerce.number().int().min(0).optional(),
   services: z.array(z.unknown()).optional(),

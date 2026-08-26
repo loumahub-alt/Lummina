@@ -135,6 +135,17 @@ export const saveContent = async (resource, data, adminId, id, req) => {
     next.admissions = normalizeTeamList(next.admissions);
   }
   next.status ??= model.status ?? 'draft';
+  if (resource === 'insights' && next.status === 'published' && (next.type ?? model.type) === 'event') {
+    const eventImage = next.image ?? model.image;
+    const eventImageUrl = eventImage && typeof eventImage === 'object'
+      ? eventImage.url ?? eventImage.secure_url ?? eventImage.secureUrl ?? eventImage.storage?.url
+      : eventImage;
+    if (!String(eventImageUrl ?? '').trim()) {
+      const error = new Error('An event photo is required before publishing an event.');
+      error.status = 422;
+      throw error;
+    }
+  }
   const missing = (requiredFields[resource] ?? []).filter((field) => !String(next[field] ?? '').trim());
   if (missing.length) {
     const error = new Error('Required content fields are missing: ' + missing.join(', ') + '.');
