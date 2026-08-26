@@ -123,6 +123,7 @@ export const saveContent = async (resource, data, adminId, id, req) => {
     next.services = normalizePracticeAreaServices(next.services);
   }
   if (resource === 'insights') {
+    if (next.type !== undefined) next.type = String(next.type).trim().toLowerCase();
     if (next.image !== undefined) next.image = normalizeContentAsset(next.image);
     if (next.thumbnail !== undefined) next.thumbnail = normalizeContentAsset(next.thumbnail);
   }

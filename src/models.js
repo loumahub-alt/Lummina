@@ -96,6 +96,7 @@ Result.schema.index({ status: 1, publishedAt: -1 });
 export const Insight = model('Insight', 'insights', {
   title: { type: String, required: true, trim: true },
   slug: { type: String, required: true, trim: true },
+  type: { type: String, enum: ['article', 'publication', 'event'], default: 'article' },
   excerpt: { type: String, required: true },
   content: { type: String, required: true },
   image: { type: contentAssetSchema, default: undefined },
