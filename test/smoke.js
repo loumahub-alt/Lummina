@@ -6,6 +6,7 @@ import { ConsentRecord, FirmStatistic, Insight, PracticeArea, Result, SearchQuer
 assert.equal(typeof app, 'function');
 assert.equal(consultationSchema.safeParse({}).success, false);
 assert.equal(newsletterSchema.safeParse({ email: 'not-an-email', consent: true }).success, false);
+assert.equal(newsletterSchema.safeParse({ email: 'ada@example.com', consent: true }).success, true);
 assert.equal(newsletterTemplateSchema.safeParse({ subject: 'Firm update', html: '<p>News</p>' }).success, true);
 assert.equal(newsletterTemplateSchema.safeParse({ subject: '', html: '<p>News</p>' }).success, false);
 assert.equal(analyticsEventSchema.safeParse({ event: 'page_view', consent: false }).success, true);

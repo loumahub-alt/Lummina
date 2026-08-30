@@ -96,7 +96,7 @@ Result.schema.index({ status: 1, publishedAt: -1 });
 export const Insight = model('Insight', 'insights', {
   title: { type: String, required: true, trim: true },
   slug: { type: String, required: true, trim: true },
-  type: { type: String, enum: ['article', 'publication', 'event'], default: 'article' },
+  type: { type: String, enum: ['article', 'publication', 'newsletter', 'resource', 'event'], default: 'article' },
   excerpt: { type: String, default: '' },
   content: { type: String, default: '' },
   image: { type: contentAssetSchema, default: undefined },
@@ -139,7 +139,15 @@ Consultation.schema.index({ assignedTo: 1, status: 1 });
 export const ConsultationNote = model('ConsultationNote', 'consultation_notes');
 ConsultationNote.schema.index({ consultationId: 1, createdAt: -1 });
 
-export const NewsletterSubscriber = model('NewsletterSubscriber', 'newsletter_subscribers');
+export const NewsletterSubscriber = model('NewsletterSubscriber', 'newsletter_subscribers', {
+  firstName: { type: String, trim: true, default: '' },
+  email: { type: String, trim: true, required: true },
+  normalizedEmail: { type: String, trim: true, required: true },
+  status: { type: String, default: 'subscribed' },
+  source: { type: String, trim: true, default: 'website' },
+  consentedAt: Date,
+  unsubscribedAt: Date,
+});
 NewsletterSubscriber.schema.index({ normalizedEmail: 1 }, { unique: true });
 
 export const PageSeo = model('PageSeo', 'page_seo', {
