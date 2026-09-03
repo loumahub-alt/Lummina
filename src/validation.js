@@ -105,6 +105,7 @@ export const contentSchema = z.object({
   services: z.array(z.unknown()).optional(),
   image: contentAssetSchema.optional(),
   thumbnail: contentAssetSchema.optional(),
+  ebook: contentAssetSchema.optional(),
   photo: contentAssetSchema.optional(),
   seo: z.record(z.string(), z.unknown()).optional(),
   consentConfirmed: z.boolean().optional(),

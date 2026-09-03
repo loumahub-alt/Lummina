@@ -126,6 +126,7 @@ export const saveContent = async (resource, data, adminId, id, req) => {
     if (next.type !== undefined) next.type = String(next.type).trim().toLowerCase();
     if (next.image !== undefined) next.image = normalizeContentAsset(next.image);
     if (next.thumbnail !== undefined) next.thumbnail = normalizeContentAsset(next.thumbnail);
+    if (next.ebook !== undefined) next.ebook = normalizeContentAsset(next.ebook);
   }
   if (resource === 'team' && next.photo !== undefined) {
     next.photo = normalizeContentAsset(next.photo);
@@ -150,8 +151,21 @@ export const saveContent = async (resource, data, adminId, id, req) => {
   const insightType = resource === 'insights'
     ? String(next.type ?? model.type ?? 'article').trim().toLowerCase()
     : '';
+  if (resource === 'insights' && next.status === 'published' && insightType === 'resource') {
+    const ebook = next.ebook ?? model.ebook;
+    const ebookUrl = ebook && typeof ebook === 'object'
+      ? ebook.url ?? ebook.secure_url ?? ebook.secureUrl ?? ebook.storage?.url
+      : ebook;
+    if (!String(ebookUrl ?? '').trim()) {
+      const error = new Error('An e-book file is required before publishing a resource.');
+      error.status = 422;
+      throw error;
+    }
+  }
   const fields = resource === 'insights' && insightType === 'event'
     ? ['title']
+    : resource === 'insights' && insightType === 'resource'
+      ? ['title', 'excerpt']
     : (requiredFields[resource] ?? []);
   const missing = fields.filter((field) => !String(next[field] ?? '').trim());
   if (missing.length) {

@@ -12,7 +12,7 @@ import { connectDatabase } from './db.js';
 import { sessionMiddleware, csrf, requireAdmin, requireCsrf, requirePermission, loginAdmin, safeAdmin } from './auth.js';
 import { asyncHandler, dataResponse, errorResponse } from './response.js';
 import { validate, consultationSchema, newsletterSchema, newsletterTemplateSchema, analyticsEventSchema, consentSchema, contentSchema, adminUserSchema } from './validation.js';
-import { ActivityLog, AdminUser, AnalyticsEvent, Consultation, ConsultationNote, ContentRevision, ConsentRecord, FirmStatistic, Media, NewsletterSubscriber, PageSeo, PracticeArea, SiteSetting } from './models.js';
+import { ActivityLog, AdminUser, AnalyticsEvent, Consultation, ConsultationNote, ContentRevision, ConsentRecord, FirmStatistic, Insight, Media, NewsletterSubscriber, PageSeo, PracticeArea, SiteSetting } from './models.js';
 import { archiveContent, deleteContent, getContentResource, listContent, publicContent, saveContent } from './content.js';
 import { recordAnalyticsEvent, dashboard } from './analytics.js';
 import { logActivity } from './activity.js';
@@ -132,6 +132,57 @@ const newsletterText = (html) => String(html)
   .replace(/[ \t]+\n/g, '\n')
   .replace(/\n{3,}/g, '\n\n')
   .trim();
+
+const newsletterSlug = (subject, publishedAt = new Date()) => {
+  const base = String(subject)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return base || 'newsletter-' + publishedAt.toISOString().slice(0, 7);
+};
+
+const newsletterExcerpt = (content) => {
+  const excerpt = String(content)
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (excerpt.length <= 320) return excerpt;
+  return excerpt.slice(0, 317).trimEnd() + '…';
+};
+
+const publishNewsletterInsight = async ({ subject, html, publishedAt = new Date(), recipientCount = 0 }) => {
+  const content = newsletterText(html);
+  const existing = await Insight.findOne({ type: 'newsletter', title: subject }).select('slug').lean();
+  const baseSlug = existing?.slug || newsletterSlug(subject, publishedAt);
+  const conflictingRecord = existing
+    ? null
+    : await Insight.findOne({ slug: baseSlug, type: { $ne: 'newsletter' } }).select('_id').lean();
+  const slug = conflictingRecord ? baseSlug + '-newsletter' : baseSlug;
+  return Insight.findOneAndUpdate(
+    { slug },
+    {
+      $set: {
+        title: subject,
+        slug,
+        type: 'newsletter',
+        excerpt: newsletterExcerpt(content),
+        content,
+        author: config.resend.fromName || 'Lummina Law Firm',
+        displayOrder: 0,
+        status: 'published',
+        publishedAt,
+        sentAt: publishedAt,
+        recipientCount,
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
+};
 
 // Vercel terminates HTTPS before forwarding requests to Express. Trust its
 // proxy in production so secure session cookies are emitted correctly.
@@ -388,6 +439,26 @@ adminRouter.put('/newsletter/template', requirePermission('manage_newsletter'), 
   await logActivity({ adminId: req.admin._id, action: 'updated', entityType: 'newsletter_template', entityId: setting._id, description: 'Updated the newsletter template.', req });
   return dataResponse(res, { subject: value.subject, html: value.html, updatedAt: setting.updatedAt });
 }));
+adminRouter.post('/newsletter/publish', requirePermission('manage_newsletter'), asyncHandler(async (req, res) => {
+  const setting = await SiteSetting.findOne({ key: newsletterTemplateKey }).lean();
+  const template = newsletterTemplateSchema.safeParse(setting?.value ?? {});
+  if (!template.success) return errorResponse(res, 'Save a newsletter subject and HTML template before publishing it to Insights.', 422);
+  const insight = await publishNewsletterInsight({
+    subject: template.data.subject,
+    html: template.data.html,
+    publishedAt: new Date(),
+  });
+  await logActivity({
+    adminId: req.admin._id,
+    action: 'published',
+    entityType: 'newsletter',
+    entityId: insight._id,
+    description: 'Published the newsletter to public Insights.',
+    newValues: { slug: insight.slug },
+    req,
+  });
+  return dataResponse(res, { id: String(insight._id), slug: insight.slug, title: insight.title, publishedAt: insight.publishedAt });
+}));
 adminRouter.post('/newsletter/send', requirePermission('manage_newsletter'), asyncHandler(async (req, res) => {
   const setting = await SiteSetting.findOne({ key: newsletterTemplateKey }).lean();
   const template = newsletterTemplateSchema.safeParse(setting?.value ?? {});
@@ -438,14 +509,32 @@ adminRouter.post('/newsletter/send', requirePermission('manage_newsletter'), asy
     }
     throw providerError;
   }
+  let publicInsight = null;
   try {
-    await logActivity({ adminId: req.admin._id, action: 'sent', entityType: 'newsletter', description: 'Sent a newsletter to ' + sentCount + ' subscribed recipients.', newValues: { recipients: sentCount, batches: recipientBatches.length }, req });
+    publicInsight = await publishNewsletterInsight({
+      subject: template.data.subject,
+      html: template.data.html,
+      publishedAt: new Date(),
+      recipientCount: sentCount,
+    });
+  } catch (error) {
+    // Sending succeeded; a history-page failure should not make the admin
+    // retry and accidentally send the same newsletter twice.
+    console.error('Newsletter Insights publication failed after send:', error);
+  }
+  try {
+    await logActivity({ adminId: req.admin._id, action: 'sent', entityType: 'newsletter', description: 'Sent a newsletter to ' + sentCount + ' subscribed recipients.', newValues: { recipients: sentCount, batches: recipientBatches.length, publicInsightId: publicInsight?._id, publicInsightSlug: publicInsight?.slug }, req });
   } catch (error) {
     // Sending succeeded; an audit-log failure should not make the admin retry
     // and accidentally send the same newsletter twice.
     console.error('Newsletter activity log failed after send:', error);
   }
-  return dataResponse(res, { sent: sentCount, recipients: [...new Set(recipients)].length, batches: recipientBatches.length });
+  return dataResponse(res, {
+    sent: sentCount,
+    recipients: [...new Set(recipients)].length,
+    batches: recipientBatches.length,
+    publicInsight: publicInsight ? { id: String(publicInsight._id), slug: publicInsight.slug } : null,
+  });
 }));
 adminRouter.get('/settings/:key', requirePermission('manage_site_settings'), asyncHandler(async (req, res) => dataResponse(res, await SiteSetting.findOne({ key: req.params.key }))));
 adminRouter.put('/settings/:key', requirePermission('manage_site_settings'), asyncHandler(async (req, res) => {
@@ -494,7 +583,7 @@ adminRouter.patch('/users/:id', requirePermission('manage_admins'), asyncHandler
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype)),
+  fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/epub+zip', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype)),
 });
 const safeName = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'upload';
 const cloudinaryConfigured = () => Boolean(config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret);
