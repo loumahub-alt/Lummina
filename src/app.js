@@ -585,6 +585,11 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/epub+zip', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimetype)),
 });
+const newsletterImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
+});
 const safeName = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'upload';
 const cloudinaryConfigured = () => Boolean(config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret);
 const configureCloudinary = () => cloudinary.config({
@@ -607,10 +612,22 @@ const validImageBytes = (buffer, mime) => {
   if (mime === 'image/webp') return buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
   return false;
 };
-adminRouter.post('/media', requirePermission('manage_media'), upload.single('file'), asyncHandler(async (req, res) => {
-  if (!req.file) return errorResponse(res, 'A valid image or document is required.', 422);
-  if (req.file.mimetype.startsWith('image/') && !validImageBytes(req.file.buffer, req.file.mimetype)) return errorResponse(res, 'The uploaded image could not be verified.', 422);
-  if (!cloudinaryConfigured()) return errorResponse(res, 'Cloudinary is not configured for media uploads.', 503);
+const createUploadedMedia = async (req) => {
+  if (!req.file) {
+    const error = new Error('A valid image or document is required.');
+    error.status = 422;
+    throw error;
+  }
+  if (req.file.mimetype.startsWith('image/') && !validImageBytes(req.file.buffer, req.file.mimetype)) {
+    const error = new Error('The uploaded image could not be verified.');
+    error.status = 422;
+    throw error;
+  }
+  if (!cloudinaryConfigured()) {
+    const error = new Error('Cloudinary is not configured for media uploads.');
+    error.status = 503;
+    throw error;
+  }
   const type = req.file.mimetype.startsWith('image/') ? 'image' : 'document';
   const extension = req.file.originalname.includes('.') ? req.file.originalname.split('.').pop().toLowerCase() : 'bin';
   const folder = config.cloudinary.folder + '/' + (type === 'image' ? 'images' : 'documents');
@@ -644,7 +661,21 @@ adminRouter.post('/media', requirePermission('manage_media'), upload.single('fil
     altText: req.body.altText,
     uploadedBy: String(req.admin._id),
   });
-  return dataResponse(res, { ...media.toJSON(), url: result.secure_url }, 201);
+  return { ...media.toJSON(), url: result.secure_url };
+};
+adminRouter.post('/media', requirePermission('manage_media'), upload.single('file'), asyncHandler(async (req, res) => {
+  return dataResponse(res, await createUploadedMedia(req), 201);
+}));
+adminRouter.get('/newsletter/images', requirePermission('manage_newsletter'), asyncHandler(async (req, res) => {
+  const perPage = Math.min(Number(req.query.perPage) || 100, 200);
+  const [items, total] = await Promise.all([
+    Media.find({ type: 'image' }).sort({ createdAt: -1 }).limit(perPage),
+    Media.countDocuments({ type: 'image' }),
+  ]);
+  return dataResponse(res, items.map((item) => ({ ...item.toJSON(), url: item.storage?.url ?? '' })), 200, { total });
+}));
+adminRouter.post('/newsletter/images', requirePermission('manage_newsletter'), newsletterImageUpload.single('file'), asyncHandler(async (req, res) => {
+  return dataResponse(res, await createUploadedMedia(req), 201);
 }));
 adminRouter.delete('/media/:id', requirePermission('manage_media'), asyncHandler(async (req, res) => {
   const media = await Media.findById(req.params.id).orFail();
