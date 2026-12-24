@@ -685,6 +685,16 @@ const createUploadedMedia = async (req) => {
   });
   return { ...media.toJSON(), url: result.secure_url };
 };
+const newsletterDocumentUrl = (media) => {
+  const publicId = media.storage?.publicId ?? media.storage?.key;
+  if (!publicId || !cloudinaryConfigured()) return media.storage?.url ?? '';
+  configureCloudinary();
+  return cloudinary.utils.private_download_url(publicId, 'pdf', {
+    resource_type: 'raw',
+    type: media.storage?.deliveryType ?? 'upload',
+    attachment: false,
+  });
+};
 adminRouter.post('/media', requirePermission('manage_media'), upload.single('file'), asyncHandler(async (req, res) => {
   return dataResponse(res, await createUploadedMedia(req), 201);
 }));
@@ -701,11 +711,12 @@ adminRouter.post('/newsletter/images', requirePermission('manage_newsletter'), n
 }));
 adminRouter.get('/newsletter/documents', requirePermission('manage_newsletter'), asyncHandler(async (_req, res) => {
   const documents = await Media.find({ type: 'document', purpose: 'newsletter-guide' }).sort({ createdAt: -1 }).limit(100);
-  return dataResponse(res, documents.map((item) => ({ ...item.toJSON(), url: item.storage?.url ?? '' })));
+  return dataResponse(res, documents.map((item) => ({ ...item.toJSON(), url: newsletterDocumentUrl(item) })));
 }));
 adminRouter.post('/newsletter/documents', requirePermission('manage_newsletter'), newsletterDocumentUpload.single('file'), asyncHandler(async (req, res) => {
   req.body.purpose = 'newsletter-guide';
-  return dataResponse(res, await createUploadedMedia(req), 201);
+  const media = await createUploadedMedia(req);
+  return dataResponse(res, { ...media, url: newsletterDocumentUrl(media) }, 201);
 }));
 adminRouter.delete('/media/:id', requirePermission('manage_media'), asyncHandler(async (req, res) => {
   const media = await Media.findById(req.params.id).orFail();
