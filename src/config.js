@@ -44,6 +44,7 @@ export const config = {
     apiKey: envValue('RESEND_API_KEY'),
     fromEmail: envValue('RESEND_FROM_EMAIL'),
     fromName: envValue('RESEND_FROM_NAME'),
+    replyToEmail: envValue('RESEND_REPLY_TO_EMAIL'),
   },
 };
 

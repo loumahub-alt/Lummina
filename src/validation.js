@@ -28,6 +28,14 @@ export const newsletterSchema = z.object({
 export const newsletterTemplateSchema = z.object({
   subject: z.string().trim().min(1).max(200),
   html: z.string().trim().min(1).max(900000),
+}).superRefine((value, context) => {
+  if (/position\s*:\s*(?:absolute|fixed)|z-index\s*:/i.test(value.html)) {
+    context.addIssue({
+      code: 'custom',
+      path: ['html'],
+      message: 'Use a table-based email layout; absolute or fixed positioning can break in Gmail and Outlook mobile.',
+    });
+  }
 });
 
 export const newsletterSendSchema = z.object({

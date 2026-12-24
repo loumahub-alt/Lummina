@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { app } from '../src/app.js';
 import { analyticsEventSchema, consultationSchema, contentSchema, newsletterSchema, newsletterSendSchema, newsletterTemplateSchema } from '../src/validation.js';
 import { ConsentRecord, FirmStatistic, Insight, PracticeArea, Result, SearchQuery, TeamMember, Testimonial, contentModels } from '../src/models.js';
@@ -9,8 +10,12 @@ assert.equal(newsletterSchema.safeParse({ email: 'not-an-email', consent: true }
 assert.equal(newsletterSchema.safeParse({ email: 'ada@example.com', consent: true }).success, true);
 assert.equal(newsletterTemplateSchema.safeParse({ subject: 'Firm update', html: '<p>News</p>' }).success, true);
 assert.equal(newsletterTemplateSchema.safeParse({ subject: '', html: '<p>News</p>' }).success, false);
+assert.equal(newsletterTemplateSchema.safeParse({ subject: 'Unsafe layout', html: '<div style="position:absolute">News</div>' }).success, false);
 assert.equal(newsletterSendSchema.safeParse({ recipientEmails: ['ada@example.com'] }).success, true);
 assert.equal(newsletterSendSchema.safeParse({ recipientEmails: ['not-an-email'] }).success, false);
+const seasonalNewsletter = fs.readFileSync(new URL('../templates/newsletters/lummina-seasonal-newsletter.html', import.meta.url), 'utf8');
+assert.equal(/position\s*:\s*absolute/i.test(seasonalNewsletter), false);
+assert.equal(/color-scheme/i.test(seasonalNewsletter), true);
 assert.equal(analyticsEventSchema.safeParse({ event: 'page_view', consent: false }).success, true);
 assert.equal(contentSchema.safeParse({ title: 'Real Estate & Property', slug: 'Real Estate & Property', icon: 'building', shortBio: 'A short team profile.', contact: { linkedin: 'linkedin.com/in/example' }, education: ['LL.B.'], admissions: ['Nigerian Bar'], practiceInterests: ['Business Law'] }).success, true);
 assert.equal(contentSchema.safeParse({
@@ -59,4 +64,4 @@ assert.ok(Insight.schema.path('thumbnail'));
 assert.deepEqual(Testimonial.schema.requiredPaths().sort(), ['clientDisplayName', 'position', 'testimonial'].sort());
 assert.deepEqual(FirmStatistic.schema.requiredPaths().sort(), ['label', 'value'].sort());
 
-console.log('Node API smoke tests passed: 22 contract checks.');
+console.log('Node API smoke tests passed: 25 contract checks.');

@@ -484,6 +484,7 @@ adminRouter.post('/newsletter/send', requirePermission('manage_newsletter'), val
         const html = ensureNewsletterUnsubscribeFooter(template.data.html, unsubscribeUrl);
         return {
           from: resendFrom(),
+          ...(config.resend.replyToEmail ? { replyTo: config.resend.replyToEmail } : {}),
           to: [email],
           subject: template.data.subject,
           html,
