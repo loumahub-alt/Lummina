@@ -596,6 +596,11 @@ const newsletterImageUpload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
 });
+const newsletterDocumentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => callback(null, file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname)),
+});
 const safeName = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'upload';
 const cloudinaryConfigured = () => Boolean(config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret);
 const configureCloudinary = () => cloudinary.config({
@@ -618,6 +623,7 @@ const validImageBytes = (buffer, mime) => {
   if (mime === 'image/webp') return buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
   return false;
 };
+const validPdfBytes = (buffer) => buffer.subarray(0, 5).toString() === '%PDF-';
 const createUploadedMedia = async (req) => {
   if (!req.file) {
     const error = new Error('A valid image or document is required.');
@@ -635,8 +641,17 @@ const createUploadedMedia = async (req) => {
     throw error;
   }
   const type = req.file.mimetype.startsWith('image/') ? 'image' : 'document';
+  const purpose = String(req.body.purpose ?? '').trim();
+  if (purpose === 'newsletter-guide' && !validPdfBytes(req.file.buffer)) {
+    const error = new Error('The uploaded file is not a valid PDF.');
+    error.status = 422;
+    throw error;
+  }
   const extension = req.file.originalname.includes('.') ? req.file.originalname.split('.').pop().toLowerCase() : 'bin';
-  const folder = config.cloudinary.folder + '/' + (type === 'image' ? 'images' : 'documents');
+  const folderName = purpose === 'newsletter-guide'
+    ? 'newsletter-guides'
+    : type === 'image' ? 'images' : 'documents';
+  const folder = config.cloudinary.folder + '/' + folderName;
   const baseName = safeName(req.file.originalname.replace(/\.[^/.]+$/, '')) + '-' + crypto.randomBytes(6).toString('hex');
   const publicId = type === 'document' ? baseName + '.' + extension : baseName;
   const uploadOptions = {
@@ -649,6 +664,7 @@ const createUploadedMedia = async (req) => {
   const result = await uploadToCloudinary(req.file.buffer, uploadOptions);
   const media = await Media.create({
     type,
+    ...(purpose ? { purpose } : {}),
     originalName: req.file.originalname,
     storage: {
       provider: 'cloudinary',
@@ -681,6 +697,14 @@ adminRouter.get('/newsletter/images', requirePermission('manage_newsletter'), as
   return dataResponse(res, items.map((item) => ({ ...item.toJSON(), url: item.storage?.url ?? '' })), 200, { total });
 }));
 adminRouter.post('/newsletter/images', requirePermission('manage_newsletter'), newsletterImageUpload.single('file'), asyncHandler(async (req, res) => {
+  return dataResponse(res, await createUploadedMedia(req), 201);
+}));
+adminRouter.get('/newsletter/documents', requirePermission('manage_newsletter'), asyncHandler(async (_req, res) => {
+  const documents = await Media.find({ type: 'document', purpose: 'newsletter-guide' }).sort({ createdAt: -1 }).limit(100);
+  return dataResponse(res, documents.map((item) => ({ ...item.toJSON(), url: item.storage?.url ?? '' })));
+}));
+adminRouter.post('/newsletter/documents', requirePermission('manage_newsletter'), newsletterDocumentUpload.single('file'), asyncHandler(async (req, res) => {
+  req.body.purpose = 'newsletter-guide';
   return dataResponse(res, await createUploadedMedia(req), 201);
 }));
 adminRouter.delete('/media/:id', requirePermission('manage_media'), asyncHandler(async (req, res) => {
