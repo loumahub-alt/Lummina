@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -300,6 +301,20 @@ publicRouter.get('/sitemap.xml', asyncHandler(async (_req, res) => {
       ...articleEntries,
       '</urlset>',
     ].join('\n'));
+}));
+publicRouter.get('/newsletter-guides/:id', asyncHandler(async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) return errorResponse(res, 'Newsletter guide not found.', 404);
+  const media = await Media.findOne({ _id: req.params.id, type: 'document', purpose: 'newsletter-guide' }).lean();
+  if (!media) return errorResponse(res, 'Newsletter guide not found.', 404);
+  const sourceResponse = await fetch(newsletterDocumentSourceUrl(media));
+  if (!sourceResponse.ok) return errorResponse(res, 'Newsletter guide is temporarily unavailable.', 502);
+  if (!sourceResponse.body) return errorResponse(res, 'Newsletter guide is temporarily unavailable.', 502);
+  res
+    .status(200)
+    .set('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800')
+    .set('Content-Disposition', 'inline; filename="lummina-newsletter-guide.pdf"')
+    .type('application/pdf');
+  return Readable.fromWeb(sourceResponse.body).pipe(res);
 }));
 publicRouter.get('/:resource/:slug', asyncHandler(async (req, res) => {
   if (!publicResources.includes(req.params.resource) || !['practice-areas', 'team', 'results', 'insights'].includes(req.params.resource)) return errorResponse(res, 'Not found.', 404);
@@ -685,7 +700,7 @@ const createUploadedMedia = async (req) => {
   });
   return { ...media.toJSON(), url: result.secure_url };
 };
-const newsletterDocumentUrl = (media) => {
+const newsletterDocumentSourceUrl = (media) => {
   const publicId = media.storage?.publicId ?? media.storage?.key;
   if (!publicId || !cloudinaryConfigured()) return media.storage?.url ?? '';
   configureCloudinary();
@@ -694,6 +709,11 @@ const newsletterDocumentUrl = (media) => {
     type: media.storage?.deliveryType ?? 'upload',
     attachment: false,
   });
+};
+const newsletterDocumentLink = (media) => {
+  const id = media._id ?? media.id;
+  if (!id) return newsletterDocumentSourceUrl(media);
+  return config.app.url.replace(/\/$/, '') + '/api/public/newsletter-guides/' + encodeURIComponent(String(id));
 };
 adminRouter.post('/media', requirePermission('manage_media'), upload.single('file'), asyncHandler(async (req, res) => {
   return dataResponse(res, await createUploadedMedia(req), 201);
@@ -711,12 +731,12 @@ adminRouter.post('/newsletter/images', requirePermission('manage_newsletter'), n
 }));
 adminRouter.get('/newsletter/documents', requirePermission('manage_newsletter'), asyncHandler(async (_req, res) => {
   const documents = await Media.find({ type: 'document', purpose: 'newsletter-guide' }).sort({ createdAt: -1 }).limit(100);
-  return dataResponse(res, documents.map((item) => ({ ...item.toJSON(), url: newsletterDocumentUrl(item) })));
+  return dataResponse(res, documents.map((item) => ({ ...item.toJSON(), url: newsletterDocumentLink(item) })));
 }));
 adminRouter.post('/newsletter/documents', requirePermission('manage_newsletter'), newsletterDocumentUpload.single('file'), asyncHandler(async (req, res) => {
   req.body.purpose = 'newsletter-guide';
   const media = await createUploadedMedia(req);
-  return dataResponse(res, { ...media, url: newsletterDocumentUrl(media) }, 201);
+  return dataResponse(res, { ...media, url: newsletterDocumentLink(media) }, 201);
 }));
 adminRouter.delete('/media/:id', requirePermission('manage_media'), asyncHandler(async (req, res) => {
   const media = await Media.findById(req.params.id).orFail();
