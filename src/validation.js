@@ -30,6 +30,11 @@ export const newsletterTemplateSchema = z.object({
   html: z.string().trim().min(1).max(900000),
 });
 
+export const newsletterSendSchema = z.object({
+  // An empty list intentionally means "send to every subscribed recipient".
+  recipientEmails: z.array(z.string().trim().email().max(200)).max(10000).optional().default([]),
+});
+
 const events = [
   'page_view', 'practice_area_view', 'team_profile_view', 'insight_view',
   'consultation_cta_click', 'consultation_started', 'consultation_submitted',

@@ -11,7 +11,7 @@ import { assertProductionConfig, config } from './config.js';
 import { connectDatabase } from './db.js';
 import { sessionMiddleware, csrf, requireAdmin, requireCsrf, requirePermission, loginAdmin, safeAdmin } from './auth.js';
 import { asyncHandler, dataResponse, errorResponse } from './response.js';
-import { validate, consultationSchema, newsletterSchema, newsletterTemplateSchema, analyticsEventSchema, consentSchema, contentSchema, adminUserSchema } from './validation.js';
+import { validate, consultationSchema, newsletterSchema, newsletterTemplateSchema, newsletterSendSchema, analyticsEventSchema, consentSchema, contentSchema, adminUserSchema } from './validation.js';
 import { ActivityLog, AdminUser, AnalyticsEvent, Consultation, ConsultationNote, ContentRevision, ConsentRecord, FirmStatistic, Insight, Media, NewsletterSubscriber, PageSeo, PracticeArea, SiteSetting } from './models.js';
 import { archiveContent, deleteContent, getContentResource, listContent, publicContent, saveContent } from './content.js';
 import { recordAnalyticsEvent, dashboard } from './analytics.js';
@@ -459,18 +459,23 @@ adminRouter.post('/newsletter/publish', requirePermission('manage_newsletter'), 
   });
   return dataResponse(res, { id: String(insight._id), slug: insight.slug, title: insight.title, publishedAt: insight.publishedAt });
 }));
-adminRouter.post('/newsletter/send', requirePermission('manage_newsletter'), asyncHandler(async (req, res) => {
+adminRouter.post('/newsletter/send', requirePermission('manage_newsletter'), validate(newsletterSendSchema), asyncHandler(async (req, res) => {
   const setting = await SiteSetting.findOne({ key: newsletterTemplateKey }).lean();
   const template = newsletterTemplateSchema.safeParse(setting?.value ?? {});
   if (!template.success) return errorResponse(res, 'Save a newsletter subject and HTML template before sending.', 422);
   const resend = resendClient();
   if (!resend) return errorResponse(res, 'Resend is not configured. Add RESEND_API_KEY and RESEND_FROM_EMAIL to the backend environment.', 503);
 
-  const recipients = (await NewsletterSubscriber.find({ status: 'subscribed' }).select('email -_id').lean())
+  const subscribedRecipients = (await NewsletterSubscriber.find({ status: 'subscribed' }).select('email -_id').lean())
     .map((item) => String(item.email ?? '').trim().toLowerCase())
     .filter(Boolean);
+  const requestedRecipients = [...new Set((req.validated.recipientEmails ?? []).map(normalizeNewsletterEmail).filter(Boolean))];
+  const subscribedSet = new Set(subscribedRecipients);
+  const unavailableRecipients = requestedRecipients.filter((email) => !subscribedSet.has(email));
+  if (unavailableRecipients.length) return errorResponse(res, 'One or more selected recipients are no longer subscribed. Refresh the subscriber list and try again.', 422);
+  const recipients = requestedRecipients.length ? requestedRecipients : [...new Set(subscribedRecipients)];
   if (!recipients.length) return errorResponse(res, 'There are no subscribed recipients to send this newsletter to.', 422);
-  const recipientBatches = batches([...new Set(recipients)], resendBatchSize);
+  const recipientBatches = batches(recipients, resendBatchSize);
   let sentCount = 0;
   try {
     for (const recipientBatch of recipientBatches) {
